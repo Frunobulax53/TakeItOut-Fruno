@@ -12,6 +12,7 @@ import fi.dy.masa.malilib.util.InventoryUtils;
 import net.fabricmc.fabric.api.client.networking.v1.ClientPlayNetworking;
 import net.maxbel.takeitout.Takeitout;
 import net.maxbel.takeitout.client.EasyPlaceWaitState;
+import net.maxbel.takeitout.client.TakeItOutFilters;
 import net.maxbel.takeitout.client.TakeitoutClient;
 import net.maxbel.takeitout.client.WorldContainerSources;
 import net.minecraft.client.Minecraft;
@@ -437,7 +438,7 @@ public class LitematicaMixin {
                         boolean canSend = ClientPlayNetworking.canSend(Takeitout.GetShulkerStackPayload.ID);
                         logVerbose("[RMB_FLOW] shulker extract network available={}", canSend);
 
-                        if (canSend) {
+                        if (canSend && TakeItOutFilters.ensureUnprotectedSelectedSlot(mc)) {
                             logVerbose(
                                     "[RMB_FLOW] requesting shulker extract: fromShulkerSlot={}, fromShulkerInnerSlot={}, expectedTargetHotbarSlot={}",
                                     shulkerSlot,

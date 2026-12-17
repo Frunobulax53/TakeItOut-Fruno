@@ -703,34 +703,143 @@ public class Takeitout implements ModInitializer {
             return;
         }
 
-        if (!remainingInShulker.isEmpty()) {
-            itemStacks.set(slotInShulker, remainingInShulker);
-            ItemStack leftover = insertIntoShulker(itemStacks, currentMainHand);
-            if (leftover.isEmpty()) {
-                shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(itemStacks));
+        // Inventory is full: one item has to go into a shulker box to make room.
+        // From here on, the source shulker's pending contents (itemStacks) already reflect the extraction.
+        itemStacks.set(slotInShulker, remainingInShulker.isEmpty() ? ItemStack.EMPTY : remainingInShulker);
+
+        // Partial extraction: as before, the held item is the first candidate - but only if it is a normal
+        // block (never a tool, weapon, shulker box, ...).
+        if (!remainingInShulker.isEmpty() && canReplaceInventoryItem(currentMainHand)) {
+            if (stashIntoBestShulker(player, shulkerSlot, itemStacks, currentMainHand)) {
                 player.setItemInHand(InteractionHand.MAIN_HAND, extracted);
                 syncPlayerInventory(player);
                 return;
             }
         }
 
-        if (remainingInShulker.isEmpty()) {
-            for (int i = Math.min(36, player.getInventory().getContainerSize()) - 1; i >= 0; --i) {
-                ItemStack item = player.getInventory().getItem(i);
+        // Otherwise move a block out of the inventory (main inventory first, hotbar last, as before).
+        for (int i = Math.min(36, player.getInventory().getContainerSize()) - 1; i >= 0; --i) {
+            ItemStack item = player.getInventory().getItem(i);
 
-                if (!canReplaceInventoryItem(item)) {
+            if (!canReplaceInventoryItem(item)) {
+                continue;
+            }
+
+            if (!stashIntoBestShulker(player, shulkerSlot, itemStacks, item.copy())) {
+                continue;
+            }
+
+            player.getInventory().setItem(i, currentMainHand);
+            player.setItemInHand(InteractionHand.MAIN_HAND, extracted);
+            syncPlayerInventory(player);
+            return;
+        }
+    }
+
+    /**
+     * Puts {@code toStash} completely into the best shulker box in the player's inventory and commits both
+     * that box and the source box (whose pending contents are {@code sourceStacks}). Nothing is changed if
+     * no box can take the whole stack.
+     * <p>
+     * Order of preference:
+     * <ol>
+     *     <li>a box that already contains this item (the one with the most of it),</li>
+     *     <li>the source box the extracted item came from,</li>
+     *     <li>any other box with room (the one with the fewest different item types).</li>
+     * </ol>
+     */
+    private static boolean stashIntoBestShulker(ServerPlayer player, int sourceShulkerSlot, List<ItemStack> sourceStacks, ItemStack toStash) {
+        if (toStash.isEmpty()) {
+            return false;
+        }
+
+        int size = Math.min(36, player.getInventory().getContainerSize());
+        List<Integer> candidateSlots = new ArrayList<>();
+        for (int i = 0; i < size; i++) {
+            candidateSlots.add(i);
+        }
+        if (sourceShulkerSlot >= size) {
+            candidateSlots.add(sourceShulkerSlot); // e.g. source box in the off hand
+        }
+
+        int bestSlot = -1;
+        int bestTier = Integer.MAX_VALUE;
+        long bestScore = Long.MIN_VALUE;
+        List<ItemStack> bestResult = null;
+
+        for (int i : candidateSlots) {
+            List<ItemStack> contents;
+            if (i == sourceShulkerSlot) {
+                contents = sourceStacks;
+            } else {
+                ItemStack candidate = player.getInventory().getItem(i);
+                // Stacked shulkers would duplicate their contents when changed, so they are never targets.
+                if (!isShulkerItem(candidate) || candidate.getCount() != 1) {
                     continue;
                 }
-
-                itemStacks.set(slotInShulker, item.copy());
-                shulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(itemStacks));
-
-                player.getInventory().setItem(i, currentMainHand);
-                player.setItemInHand(InteractionHand.MAIN_HAND, extracted);
-                syncPlayerInventory(player);
-                return;
+                contents = copyContainerContents(candidate.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY));
             }
+
+            int sameItemCount = 0;
+            Set<net.minecraft.world.item.Item> types = new HashSet<>();
+            for (ItemStack stack : contents) {
+                if (stack.isEmpty()) {
+                    continue;
+                }
+                types.add(stack.getItem());
+                if (ItemStack.isSameItem(stack, toStash)) {
+                    sameItemCount += stack.getCount();
+                }
+            }
+
+            int tier;
+            long score;
+            if (sameItemCount > 0) {
+                tier = 0;
+                score = sameItemCount;
+            } else if (i == sourceShulkerSlot) {
+                tier = 1;
+                score = 0;
+            } else {
+                tier = 2;
+                score = -types.size();
+            }
+
+            if (tier > bestTier || (tier == bestTier && score <= bestScore)) {
+                continue;
+            }
+
+            List<ItemStack> simulated = copyStacks(contents);
+            if (!insertIntoShulker(simulated, toStash).isEmpty()) {
+                continue;
+            }
+
+            bestSlot = i;
+            bestTier = tier;
+            bestScore = score;
+            bestResult = simulated;
         }
+
+        if (bestSlot == -1) {
+            return false;
+        }
+
+        ItemStack sourceShulker = player.getInventory().getItem(sourceShulkerSlot);
+        if (bestSlot == sourceShulkerSlot) {
+            sourceShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(bestResult));
+        } else {
+            sourceShulker.set(DataComponents.CONTAINER, ItemContainerContents.fromItems(sourceStacks));
+            player.getInventory().getItem(bestSlot).set(DataComponents.CONTAINER, ItemContainerContents.fromItems(bestResult));
+        }
+        return true;
+    }
+
+    private static List<ItemStack> copyStacks(List<ItemStack> stacks) {
+        List<ItemStack> copy = new ArrayList<>(stacks.size());
+        for (ItemStack stack : stacks) {
+            copy.add(stack.copy());
+        }
+        return copy;
     }
 
     private static void handleGetWorldContainerStackPayload(ServerPlayer player, GetWorldContainerStackPayload payload) {

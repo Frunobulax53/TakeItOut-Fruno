@@ -3,6 +3,7 @@ package net.maxbel.takeitout.client;
 import fi.dy.masa.malilib.config.IConfigBase;
 import fi.dy.masa.malilib.config.options.ConfigBoolean;
 import fi.dy.masa.malilib.config.options.ConfigColor;
+import fi.dy.masa.malilib.config.options.ConfigString;
 
 import java.util.ArrayList;
 import java.util.List;
@@ -28,13 +29,25 @@ public final class TakeItOutConfigs {
             true
     );
 
+    public static final ConfigString PROTECTED_HOTBAR_SLOTS = new ConfigString(
+            "protectedHotbarSlots",
+            ""
+    );
+
+    public static final ConfigString IGNORED_HELD_ITEMS = new ConfigString(
+            "ignoredHeldItems",
+            ""
+    );
+
     // Everything in this list is what TakeItOutConfigHandler reads and writes, so a config that is not
     // here silently loses its value on restart.
     public static final List<IConfigBase> GENERIC_LIST = List.of(
             CONTAINER_SOURCE_OUTLINE_COLOR,
             BOX_SELECT_CREATES_NEW_GROUP,
             RETURN_TO_CONTAINER_WHEN_FULL,
-            REFILL_FIREWORKS
+            REFILL_FIREWORKS,
+            PROTECTED_HOTBAR_SLOTS,
+            IGNORED_HELD_ITEMS
     );
 
     public static final List<IConfigBase> SETTINGS_LIST;
@@ -55,6 +68,14 @@ public final class TakeItOutConfigs {
         REFILL_FIREWORKS.setPrettyName("Refill Fireworks");
         REFILL_FIREWORKS.setTranslatedName("Refill Fireworks");
         REFILL_FIREWORKS.setComment("When the last firework rocket in a hand is used, refill that hand from the inventory, a shulker box or a linked container. Works for the off hand too. Requires Auto Take Out.");
+
+        PROTECTED_HOTBAR_SLOTS.setPrettyName("Protected Hotbar Slots");
+        PROTECTED_HOTBAR_SLOTS.setTranslatedName("Protected Hotbar Slots");
+        PROTECTED_HOTBAR_SLOTS.setComment("Comma-separated hotbar slots (1-9) that TakeItOut never puts a taken item into, e.g. \"1,3,9\". If the selected slot is protected, TakeItOut switches to another hotbar slot first. Empty = all slots allowed. Firework and Tweakeroo restocking of the same item are not affected.");
+
+        IGNORED_HELD_ITEMS.setPrettyName("Ignored Held Items");
+        IGNORED_HELD_ITEMS.setTranslatedName("Ignored Held Items");
+        IGNORED_HELD_ITEMS.setComment("Comma-separated item IDs. While one of these is in the main hand, a right-click in a schematic (Auto Take Out without Easy Place) does not swap in the schematic block, so the item is used normally. Example: \"minecraft:minecart,minecraft:hopper_minecart\". The \"minecraft:\" prefix may be omitted.");
 
         List<IConfigBase> settings = new ArrayList<>();
         settings.addAll(GENERIC_LIST);
