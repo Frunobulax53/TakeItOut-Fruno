@@ -25,7 +25,9 @@ import net.minecraft.server.level.ServerPlayer;
 import net.minecraft.world.Container;
 import net.minecraft.world.InteractionHand;
 import net.minecraft.tags.ItemTags;
+import net.minecraft.stats.Stats;
 import net.minecraft.world.item.BlockItem;
+import net.minecraft.world.item.Item;
 import net.minecraft.world.item.ItemStack;
 import net.minecraft.world.item.component.ItemContainerContents;
 import net.minecraft.world.level.block.BarrelBlock;
@@ -72,6 +74,8 @@ public class Takeitout implements ModInitializer {
      * disconnect.
      */
     private static final Map<UUID, Map<String, List<ItemStack>>> DISPLACED_ITEMS = new HashMap<>();
+    // Per player: when each block type was last used, measured in TakeItOut shulker requests (see ItemUsageTracker).
+    private static final Map<UUID, ItemUsageTracker> ITEM_USAGE = new HashMap<>();
 
     public record GetShulkerStackPayload(int slot, int shulker, boolean singleItemMode) implements CustomPacketPayload {
         public static final CustomPacketPayload.Type<GetShulkerStackPayload> ID =
@@ -523,7 +527,10 @@ public class Takeitout implements ModInitializer {
             sender.sendPacket(new SharedGroupsListPayload(loadSharedGroups()));
         });
         ServerPlayConnectionEvents.DISCONNECT.register((handler, server) ->
-                server.execute(() -> DISPLACED_ITEMS.remove(handler.getPlayer().getUUID()))
+                server.execute(() -> {
+                    DISPLACED_ITEMS.remove(handler.getPlayer().getUUID());
+                    ITEM_USAGE.remove(handler.getPlayer().getUUID());
+                })
         );
     }
 
@@ -661,6 +668,9 @@ public class Takeitout implements ModInitializer {
             return;
         }
 
+        ItemUsageTracker usage = ITEM_USAGE.computeIfAbsent(player.getUUID(), id -> new ItemUsageTracker());
+        usage.update(player);
+
         ItemContainerContents contents = shulker.getOrDefault(DataComponents.CONTAINER, ItemContainerContents.EMPTY);
         List<ItemStack> itemStacks = copyContainerContents(contents);
 
@@ -674,6 +684,7 @@ public class Takeitout implements ModInitializer {
         }
 
         ItemStack extracted = stackInShulker.copy();
+        usage.markUsed(extracted.getItem());
         if (singleItemMode) {
             extracted.setCount(1);
         }
@@ -707,24 +718,19 @@ public class Takeitout implements ModInitializer {
         // From here on, the source shulker's pending contents (itemStacks) already reflect the extraction.
         itemStacks.set(slotInShulker, remainingInShulker.isEmpty() ? ItemStack.EMPTY : remainingInShulker);
 
-        // Partial extraction: as before, the held item is the first candidate - but only if it is a normal
-        // block (never a tool, weapon, shulker box, ...).
-        if (!remainingInShulker.isEmpty() && canReplaceInventoryItem(currentMainHand)) {
-            if (stashIntoBestShulker(player, shulkerSlot, itemStacks, currentMainHand)) {
-                player.setItemInHand(InteractionHand.MAIN_HAND, extracted);
-                syncPlayerInventory(player);
-                return;
+        // Pick the block that was used least recently (held item and hotbar included). Ties - e.g. right after a
+        // login, when nothing has been seen being used yet - keep the old order: last inventory slot first.
+        int invSize = Math.min(36, player.getInventory().getContainerSize());
+        List<Integer> victims = new ArrayList<>();
+        for (int i = invSize - 1; i >= 0; --i) {
+            if (canReplaceInventoryItem(player.getInventory().getItem(i))) {
+                victims.add(i);
             }
         }
+        victims.sort(java.util.Comparator.comparingLong(i -> usage.lastUsed(player.getInventory().getItem(i).getItem())));
 
-        // Otherwise move a block out of the inventory (main inventory first, hotbar last, as before).
-        for (int i = Math.min(36, player.getInventory().getContainerSize()) - 1; i >= 0; --i) {
+        for (int i : victims) {
             ItemStack item = player.getInventory().getItem(i);
-
-            if (!canReplaceInventoryItem(item)) {
-                continue;
-            }
-
             if (!stashIntoBestShulker(player, shulkerSlot, itemStacks, item.copy())) {
                 continue;
             }
@@ -1835,5 +1841,46 @@ public class Takeitout implements ModInitializer {
     private static void syncWorldContainer(ServerPlayer player, Container inventory) {
         inventory.setChanged();
         player.containerMenu.broadcastChanges();
+    }
+
+    /**
+     * Approximates "when was this block last used" without any mixin: Minecraft already counts per player how
+     * often each item was used (placing a block counts). At every TakeItOut shulker request the counts of the
+     * blocks in the inventory are compared with the previous request; a changed count means "used since then".
+     * Time is measured in requests, which is precise enough to tell often-used from long-unused blocks.
+     */
+    private static final class ItemUsageTracker {
+        private long requestNumber = 0;
+        private final Map<Item, Integer> lastCount = new HashMap<>();
+        private final Map<Item, Long> lastUsedAt = new HashMap<>();
+
+        void update(ServerPlayer player) {
+            requestNumber++;
+            int size = Math.min(36, player.getInventory().getContainerSize());
+            for (int i = 0; i < size; i++) {
+                ItemStack stack = player.getInventory().getItem(i);
+                if (stack.isEmpty() || !(stack.getItem() instanceof BlockItem)) {
+                    continue;
+                }
+
+                Item item = stack.getItem();
+                int count = player.getStats().getValue(Stats.ITEM_USED.get(item));
+                Integer previous = lastCount.put(item, count);
+                // New in the inventory, or used since the last request: counts as "just used".
+                if (previous == null || previous != count) {
+                    lastUsedAt.put(item, requestNumber);
+                }
+            }
+        }
+
+        /** Taken out by TakeItOut: treat as just used so it is not stashed again right away. */
+        void markUsed(Item item) {
+            lastUsedAt.put(item, requestNumber);
+        }
+
+        /** Higher = used (or taken, or first seen) more recently. */
+        long lastUsed(Item item) {
+            return lastUsedAt.getOrDefault(item, 0L);
+        }
     }
 }
