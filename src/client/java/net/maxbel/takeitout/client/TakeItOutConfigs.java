@@ -71,7 +71,7 @@ public final class TakeItOutConfigs {
 
         PROTECTED_HOTBAR_SLOTS.setPrettyName("Protected Hotbar Slots");
         PROTECTED_HOTBAR_SLOTS.setTranslatedName("Protected Hotbar Slots");
-        PROTECTED_HOTBAR_SLOTS.setComment("Comma-separated hotbar slots (1-9) that TakeItOut never puts a taken item into, e.g. \"1,3,9\". If the selected slot is protected, TakeItOut switches to another hotbar slot first. Empty = all slots allowed. Firework and Tweakeroo restocking of the same item are not affected.");
+        PROTECTED_HOTBAR_SLOTS.setComment("Comma-separated hotbar slots (1-9), e.g. \"1,3,9\". A taken item never replaces the item in a protected slot: if a protected slot is selected, TakeItOut switches to another hotbar slot first. Empty = all slots allowed. Firework and Tweakeroo restocking of the same item are not affected. Note: when the inventory is full, a block lying in a protected slot may still be stashed into a shulker box (hotbar blocks are stashed last).");
 
         IGNORED_HELD_ITEMS.setPrettyName("Ignored Held Items");
         IGNORED_HELD_ITEMS.setTranslatedName("Ignored Held Items");

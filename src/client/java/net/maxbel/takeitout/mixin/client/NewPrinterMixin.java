@@ -85,7 +85,7 @@ public class NewPrinterMixin {
                 Container shInv = getInventoryFromShulker(mc.player.getInventory().getItem(shulker));
                 slot = getSlotWithStack(shInv, itemStack);
                 if (slot != -1) {
-                    if (!TakeItOutFilters.ensureUnprotectedSelectedSlot(Minecraft.getInstance())) {
+                    if (!TakeItOutFilters.ensureSafeSelectedSlot(Minecraft.getInstance(), shulker)) {
                         break;
                     }
                     awaitingStack = itemStack.copyWithCount(1);

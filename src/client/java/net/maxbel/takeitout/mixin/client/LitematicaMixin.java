@@ -438,7 +438,11 @@ public class LitematicaMixin {
                         boolean canSend = ClientPlayNetworking.canSend(Takeitout.GetShulkerStackPayload.ID);
                         logVerbose("[RMB_FLOW] shulker extract network available={}", canSend);
 
-                        if (canSend && TakeItOutFilters.ensureUnprotectedSelectedSlot(mc)) {
+                        if (!canSend) {
+                            LOGGER.debug("[RMB_FLOW] cannot request shulker extract: payload channel unavailable");
+                        } else if (!TakeItOutFilters.ensureSafeSelectedSlot(mc, shulkerSlot)) {
+                            LOGGER.debug("[RMB_FLOW] cannot request shulker extract: no usable hotbar slot (protected slots / source shulker)");
+                        } else {
                             logVerbose(
                                     "[RMB_FLOW] requesting shulker extract: fromShulkerSlot={}, fromShulkerInnerSlot={}, expectedTargetHotbarSlot={}",
                                     shulkerSlot,
@@ -447,8 +451,6 @@ public class LitematicaMixin {
                             );
                             TakeitoutClient.awaitingStack = required.copyWithCount(1);
                             ClientPlayNetworking.send(new Takeitout.GetShulkerStackPayload(inner, shulkerSlot, TakeitoutClient.SHULKER_SINGLE_ITEM_MODE));
-                        } else {
-                            LOGGER.debug("[RMB_FLOW] cannot request shulker extract: payload channel unavailable");
                         }
                     }
                 } else {

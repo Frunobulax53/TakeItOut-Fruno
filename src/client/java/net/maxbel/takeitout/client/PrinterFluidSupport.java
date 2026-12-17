@@ -88,7 +88,7 @@ public final class PrinterFluidSupport {
             Container shulkerInventory = getInventoryFromShulker(mc.player.getInventory().getItem(shulker));
             int slot = getSlotWithStack(shulkerInventory, stack);
             if (slot != -1) {
-                if (!TakeItOutFilters.ensureUnprotectedSelectedSlot(mc)) {
+                if (!TakeItOutFilters.ensureSafeSelectedSlot(mc, shulker)) {
                     return false;
                 }
                 TakeitoutClient.awaitingStack = stack.copyWithCount(1);

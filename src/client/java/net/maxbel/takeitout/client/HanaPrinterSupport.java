@@ -153,7 +153,7 @@ public final class HanaPrinterSupport {
             Container shInv = getInventoryFromShulker(mc.player.getInventory().getItem(shulker));
             int slot = getSlotWithStack(shInv, stack);
             if (slot != -1) {
-                if (!TakeItOutFilters.ensureUnprotectedSelectedSlot(mc)) {
+                if (!TakeItOutFilters.ensureSafeSelectedSlot(mc, shulker)) {
                     return false;
                 }
                 TakeitoutClient.awaitingStack = stack.copyWithCount(1);

@@ -3,6 +3,7 @@ package net.maxbel.takeitout.client;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.player.LocalPlayer;
 import net.minecraft.core.registries.BuiltInRegistries;
+import net.minecraft.network.chat.Component;
 import net.minecraft.network.protocol.game.ServerboundSetCarriedItemPacket;
 import net.minecraft.world.entity.player.Inventory;
 import net.minecraft.world.item.BlockItem;
@@ -71,13 +72,27 @@ public final class TakeItOutFilters {
     }
 
     /**
-     * Must be called right before a request is sent that makes the server put the taken item into the
-     * main hand. If the selected hotbar slot is protected, another hotbar slot is selected (and the
-     * selection is sent to the server before the request, so the server sees the new slot).
-     *
-     * @return {@code false} if every usable hotbar slot is protected; the caller should then not send the request.
+     * Same as {@link #ensureSafeSelectedSlot(Minecraft, int)} for requests that don't take from a shulker box
+     * in the player's inventory (world containers, UI).
      */
     public static boolean ensureUnprotectedSelectedSlot(Minecraft mc) {
+        return ensureSafeSelectedSlot(mc, -1);
+    }
+
+    /**
+     * Must be called right before a request is sent that makes the server put the taken item into the
+     * main hand. Selects another hotbar slot if the selected one
+     * <ul>
+     *     <li>is protected (config {@link TakeItOutConfigs#PROTECTED_HOTBAR_SLOTS}), or</li>
+     *     <li>holds the shulker box the item is taken from ({@code sourceShulkerSlot}). The server would
+     *     otherwise replace that box in the hand while changing it, which duplicates or loses items.</li>
+     * </ul>
+     * The new selection is sent to the server immediately, so it arrives before the request.
+     *
+     * @param sourceShulkerSlot inventory slot of the source shulker box, or -1 if there is none
+     * @return {@code false} if no suitable hotbar slot exists; the caller must then not send the request.
+     */
+    public static boolean ensureSafeSelectedSlot(Minecraft mc, int sourceShulkerSlot) {
         if (mc == null || mc.player == null) {
             return true;
         }
@@ -85,15 +100,13 @@ public final class TakeItOutFilters {
         LocalPlayer player = mc.player;
         Inventory inventory = player.getInventory();
         int selected = inventory.getSelectedSlot();
-        if (!isProtectedHotbarSlot(selected)) {
+        if (!isProtectedHotbarSlot(selected) && selected != sourceShulkerSlot) {
             return true;
         }
 
-        int target = findAllowedHotbarSlot(inventory);
+        int target = findAllowedHotbarSlot(inventory, sourceShulkerSlot);
         if (target == -1) {
-            player.sendOverlayMessage(net.minecraft.network.chat.Component.literal(
-                    "TakeItOut: all hotbar slots are protected"
-            ));
+            player.sendOverlayMessage(Component.translatable("takeitout.msg.no_free_hotbar_slot"));
             return false;
         }
 
@@ -106,12 +119,12 @@ public final class TakeItOutFilters {
     }
 
     /** Preference: empty slot, then a slot holding a normal block, then any other unprotected slot. */
-    private static int findAllowedHotbarSlot(Inventory inventory) {
+    private static int findAllowedHotbarSlot(Inventory inventory, int excludedSlot) {
         int blockSlot = -1;
         int anySlot = -1;
 
         for (int i = 0; i < HOTBAR_SIZE; i++) {
-            if (isProtectedHotbarSlot(i)) {
+            if (i == excludedSlot || isProtectedHotbarSlot(i)) {
                 continue;
             }
 
